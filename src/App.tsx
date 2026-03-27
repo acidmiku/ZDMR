@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import './App.css'
@@ -85,6 +85,7 @@ function isActive(status: string) {
 export default function App() {
   const [downloads, setDownloads] = useState<DownloadRecord[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'ERROR'>('ALL')
   const [progressById, setProgressById] = useState<Record<string, DownloadProgressUpdate>>({})
   const progressRef = useRef(progressById)
   progressRef.current = progressById
@@ -104,6 +105,8 @@ export default function App() {
   async function refreshDownloads() {
     const list = await invoke<DownloadRecord[]>('cmd_list_downloads')
     setDownloads(list)
+    const sid = selectedIdRef.current
+    if (sid && !list.some((d) => d.id === sid)) setSelectedId(null)
     // Avoid stale “DOWNLOADING” progress overriding DB status after completion.
     const active = new Set(list.filter((d) => d.status === 'DOWNLOADING' || d.status === 'QUEUED').map((d) => d.id))
     setProgressById((prev) => {
@@ -210,6 +213,12 @@ export default function App() {
     })
   }, [downloads, progressById])
 
+  const filteredRows = useMemo(() => {
+    if (filter === 'ALL') return rows
+    if (filter === 'ACTIVE') return rows.filter((r) => r.p?.status ? isActive(r.p.status) : isActive(r.d.status))
+    return rows.filter((r) => (r.p?.status ?? r.d.status) === filter)
+  }, [rows, filter])
+
   const statusSummary = useMemo(() => {
     const counts = { QUEUED: 0, DOWNLOADING: 0, PAUSED: 0, COMPLETED: 0, ERROR: 0 }
     for (const d of downloads) counts[d.status]++
@@ -222,116 +231,239 @@ export default function App() {
     return { counts, totalBps }
   }, [downloads, progressById])
 
+  const selected = useMemo(() => {
+    if (!selectedId) return null
+    const d = downloads.find((x) => x.id === selectedId) ?? null
+    if (!d) return null
+    const p = progressById[d.id] ?? null
+    const bytes = p?.bytes_downloaded ?? d.bytes_downloaded
+    const total = p?.content_length ?? d.content_length ?? null
+    const pct = total && total > 0 ? Math.min(1, Math.max(0, bytes / total)) : 0
+    return { d, p, bytes, total, pct }
+  }, [downloads, progressById, selectedId])
+
   return (
-    <div className="app">
-      <div className="topbar">
-        <div className="brand">Z-DMR</div>
-        <div className="spacer" />
-        <button className="iconBtn" onClick={() => setBatchOpen(true)} title="New Batch Download">
-          +
-        </button>
-        <button
-          className="iconBtn"
-          onClick={async () => {
-            await refreshSettingsAndRules()
-            setSettingsOpen(true)
-          }}
-          title="Settings"
-        >
-          ⚙
-        </button>
-      </div>
+    <div className="shell" data-has-selection={selected ? 'true' : 'false'}>
+      <div className="grain" aria-hidden="true" />
 
-      <div className="list">
-        {rows.length === 0 ? (
-          <div className="empty">
-            Paste a URL (Ctrl+V) to start downloading. Use “+” for batch downloads.
+      <aside className="rail">
+        <div className="brandBlock">
+          <div className="brandMark" aria-hidden="true">
+            Z
           </div>
-        ) : (
-          rows.map(({ d, p, bytes, total, pct }) => {
-            const status = p?.status ?? d.status
-            const statusDetail = p?.status_detail ?? null
-            const speed = p?.speed_bps ?? 0
-            const eta = p?.eta_seconds ?? null
-            const err = p?.error_message ?? d.error_message
-            const pct100 = Math.max(0, Math.min(100, pct * 100))
-            return (
-              <div
-                key={d.id}
-                className={`row ${selectedId === d.id ? 'selected' : ''} ${status === 'ERROR' ? 'error' : ''}`}
-                tabIndex={0}
-                onClick={() => setSelectedId(d.id)}
-                onContextMenu={(ev) => {
-                  ev.preventDefault()
-                  showContextMenu(ev.clientX, ev.clientY, d, status)
-                }}
-              >
-                <div className="rowTop">
-                  <div className="filename">
-                    {d.final_filename ?? '(resolving...)'}
-                    {d.forced_proxy ? <span className="pill">Proxied</span> : null}
-                  </div>
-                  <div className="status">
-                    {status === 'ERROR'
-                      ? err ?? 'Error'
-                      : statusDetail
-                        ? statusDetail
-                        : status}
-                  </div>
-                </div>
-                <div className="rowMid">
-                  <div className="progressBar">
-                    <div className="progressFill" style={{ width: `${pct100}%` }} />
-                  </div>
-                  {skin === 'nyan' ? (
-                    <img
-                      className="nyanCat"
-                      src={nyanCatUrl}
-                      alt=""
-                      draggable={false}
-                      style={{ left: `${pct100}%` }}
-                    />
-                  ) : null}
-                </div>
-                <div className="rowBot">
-                  <div className="meta">
-                    {formatBytes(bytes)}
-                    {total ? ` / ${formatBytes(total)}` : ''}
-                  </div>
-                  {status === 'COMPLETED' ? (
-                    <>
-                      <div className="meta" />
-                      <div className="meta right">{tookText(d)}</div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="meta">{formatSpeed(speed)}</div>
-                      <div className="meta">ETA {formatEta(eta)}</div>
-                    </>
-                  )}
-                </div>
-              </div>
-            )
-          })
-        )}
-      </div>
-
-      <div className="statusbar">
-        <div className="statusItem">
-          Q {statusSummary.counts.QUEUED} · D {statusSummary.counts.DOWNLOADING} · P {statusSummary.counts.PAUSED} · C {statusSummary.counts.COMPLETED} · E {statusSummary.counts.ERROR}
+          <div className="brandText">
+            <div className="brandName">Z‑DMR</div>
+            <div className="brandTag">download manifest / control room</div>
+          </div>
         </div>
-        <div className="statusItem">{formatStatusbarSpeed(statusSummary.totalBps)}</div>
-        <div className="spacer" />
-        <button
-          className="btn clearBtn"
-          onClick={async () => {
-            await invoke('cmd_clear_completed_downloads')
-            await refreshDownloads()
-          }}
-        >
-          🗑️
-        </button>
-      </div>
+
+        <div className="railActions">
+          <button className="cmd primary" onClick={() => setBatchOpen(true)}>
+            <span className="cmdKicker">New</span>
+            <span className="cmdTitle">Batch download</span>
+          </button>
+          <button
+            className="cmd"
+            onClick={async () => {
+              await refreshSettingsAndRules()
+              setSettingsOpen(true)
+            }}
+          >
+            <span className="cmdKicker">Tune</span>
+            <span className="cmdTitle">Settings + rules</span>
+          </button>
+          <button
+            className="cmd danger"
+            onClick={async () => {
+              await invoke('cmd_clear_completed_downloads')
+              await refreshDownloads()
+              setSelectedId(null)
+            }}
+          >
+            <span className="cmdKicker">Clean</span>
+            <span className="cmdTitle">Clear completed</span>
+          </button>
+        </div>
+
+        <div className="railTelemetry">
+          <div className="telemetryTop">
+            <div className="telemetryLabel">Throughput</div>
+            <div className="telemetryValue">{formatStatusbarSpeed(statusSummary.totalBps)}</div>
+          </div>
+
+          <div className="counters">
+            <div className="counter">
+              <div className="counterN">{statusSummary.counts.DOWNLOADING}</div>
+              <div className="counterL">downloading</div>
+            </div>
+            <div className="counter">
+              <div className="counterN">{statusSummary.counts.QUEUED}</div>
+              <div className="counterL">queued</div>
+            </div>
+            <div className="counter">
+              <div className="counterN">{statusSummary.counts.PAUSED}</div>
+              <div className="counterL">paused</div>
+            </div>
+            <div className="counter">
+              <div className="counterN">{statusSummary.counts.ERROR}</div>
+              <div className="counterL">error</div>
+            </div>
+            <div className="counter">
+              <div className="counterN">{statusSummary.counts.COMPLETED}</div>
+              <div className="counterL">done</div>
+            </div>
+          </div>
+
+          <div className="hotHint">
+            Paste anywhere to enqueue. Right‑click a card for actions. Delete/Backspace deletes selection.
+          </div>
+        </div>
+      </aside>
+
+      <main className="deck">
+        <div className="deckHeader">
+          <div className="deckTitle">
+            <div className="deckH">Queue</div>
+            <div className="deckSub">Live progress stream · {filteredRows.length} shown</div>
+          </div>
+
+          <div className="filters" role="tablist" aria-label="Filter downloads">
+            <button className={`chip ${filter === 'ALL' ? 'on' : ''}`} onClick={() => setFilter('ALL')}>
+              All
+            </button>
+            <button className={`chip ${filter === 'ACTIVE' ? 'on' : ''}`} onClick={() => setFilter('ACTIVE')}>
+              Active
+            </button>
+            <button className={`chip ${filter === 'PAUSED' ? 'on' : ''}`} onClick={() => setFilter('PAUSED')}>
+              Paused
+            </button>
+            <button className={`chip ${filter === 'COMPLETED' ? 'on' : ''}`} onClick={() => setFilter('COMPLETED')}>
+              Completed
+            </button>
+            <button className={`chip ${filter === 'ERROR' ? 'on' : ''}`} onClick={() => setFilter('ERROR')}>
+              Error
+            </button>
+          </div>
+        </div>
+
+        <div className="queue">
+          {rows.length === 0 ? (
+            <div className="emptyHero">
+              <div className="emptyTitle">Paste a URL.</div>
+              <div className="emptyBody">
+                Z‑DMR watches your clipboard paste. Press <kbd>Ctrl</kbd>+<kbd>V</kbd> anywhere in the window, or use “Batch download”.
+              </div>
+              <div className="emptyFoot">Tip: Add multiple URLs at once — whitespace separated works.</div>
+            </div>
+          ) : filteredRows.length === 0 ? (
+            <div className="emptyHero">
+              <div className="emptyTitle">No matches.</div>
+              <div className="emptyBody">Try a different filter.</div>
+            </div>
+          ) : (
+            filteredRows.map(({ d, p, bytes, total, pct }, idx) => {
+              const status = p?.status ?? d.status
+              const statusDetail = p?.status_detail ?? null
+              const speed = p?.speed_bps ?? 0
+              const eta = p?.eta_seconds ?? null
+              const err = p?.error_message ?? d.error_message
+              const pct100 = Math.max(0, Math.min(100, pct * 100))
+              const statusText =
+                status === 'ERROR'
+                  ? err ?? 'Error'
+                  : statusDetail
+                    ? statusDetail
+                    : status
+              return (
+                <div
+                  key={d.id}
+                  className={`card ${selectedId === d.id ? 'selected' : ''} ${status === 'ERROR' ? 'error' : ''}`}
+                  tabIndex={0}
+                  style={{ ['--i' as never]: idx } as CSSProperties}
+                  onClick={() => setSelectedId(d.id)}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault()
+                    showContextMenu(ev.clientX, ev.clientY, d, status)
+                  }}
+                >
+                  <div className="cardTop">
+                    <div className="cardTitle">
+                      <div className="fileName">{d.final_filename ?? '(resolving...)'}</div>
+                      <div className="tags">
+                        <span className={`tag s-${status.toLowerCase()}`}>{status}</span>
+                        {d.forced_proxy ? <span className="tag subtle">proxied</span> : null}
+                      </div>
+                    </div>
+                    <div className="cardRight">
+                      <div className="cardStatus">{statusText}</div>
+                      <div className="cardMeta">
+                        <span className="mono">{formatBytes(bytes)}</span>
+                        {total ? <span className="mono muted"> / {formatBytes(total)}</span> : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="meter" aria-hidden="true">
+                    <div className="meterFill" style={{ width: `${pct100}%` }} />
+                    <div className="meterShine" />
+                    {skin === 'nyan' ? (
+                      <img className="nyanCat" src={nyanCatUrl} alt="" draggable={false} style={{ left: `${pct100}%` }} />
+                    ) : null}
+                  </div>
+
+                  <div className="cardBot">
+                    {status === 'COMPLETED' ? (
+                      <>
+                        <div className="mono muted">completed</div>
+                        <div className="mono">{tookText(d)}</div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="mono">{formatSpeed(speed)}</div>
+                        <div className="mono muted">ETA {formatEta(eta)}</div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </div>
+      </main>
+
+      <aside className={`drawer ${selected ? 'open' : ''}`}>
+        {selected ? (
+          <Inspector
+            item={selected}
+            onClose={() => setSelectedId(null)}
+            onOpenFolder={() => invoke('cmd_open_download_folder', { dest_dir: selected.d.dest_dir }).catch(() => {})}
+            onPauseResume={() => {
+              const status = selected.p?.status ?? selected.d.status
+              if (status === 'PAUSED') invoke('cmd_resume_download', { id: selected.d.id }).catch(() => {})
+              else invoke('cmd_pause_download', { id: selected.d.id }).catch(() => {})
+            }}
+            onRetry={() => invoke('cmd_retry_download', { id: selected.d.id }).catch(() => {})}
+            onDelete={() => {
+              const status = selected.p?.status ?? selected.d.status
+              if (isActive(status)) {
+                const ok = window.confirm('Delete this active download?')
+                if (!ok) return
+              }
+              invoke('cmd_delete_download', { id: selected.d.id }).catch(() => {})
+              setSelectedId(null)
+            }}
+            onProxyRetry={() => {
+              const url = selected.d.resolved_url ?? selected.d.original_url
+              invoke('cmd_add_domain_to_proxy_and_retry', { download_id: selected.d.id, url }).catch(() => {})
+            }}
+          />
+        ) : (
+          <div className="drawerEmpty">
+            <div className="drawerEmptyTitle">Select a download.</div>
+            <div className="drawerEmptyBody">You’ll get details, actions, and a clean status timeline.</div>
+          </div>
+        )}
+      </aside>
 
       {batchOpen && settings && (
         <BatchModal
@@ -364,6 +496,84 @@ export default function App() {
       )}
 
       {skin === 'festive' ? <Snowfall /> : null}
+    </div>
+  )
+}
+
+function Inspector(props: {
+  item: { d: DownloadRecord; p: DownloadProgressUpdate | null; bytes: number; total: number | null; pct: number }
+  onClose: () => void
+  onOpenFolder: () => void
+  onPauseResume: () => void
+  onRetry: () => void
+  onDelete: () => void
+  onProxyRetry: () => void
+}) {
+  const { d, p, bytes, total, pct } = props.item
+  const status = p?.status ?? d.status
+  const speed = p?.speed_bps ?? 0
+  const eta = p?.eta_seconds ?? null
+  const pct100 = Math.max(0, Math.min(100, pct * 100))
+  const url = d.resolved_url ?? d.original_url
+
+  return (
+    <div className="inspector">
+      <div className="inspectorTop">
+        <div className="inspectorTitle">
+          <div className="inspectorH">{d.final_filename ?? '(resolving...)'}</div>
+          <div className="inspectorSub">
+            <span className={`tag s-${status.toLowerCase()}`}>{status}</span>
+            <span className="mono muted">{formatBytes(bytes)}{total ? ` / ${formatBytes(total)}` : ''}</span>
+          </div>
+        </div>
+        <button className="iconX" onClick={props.onClose} aria-label="Close inspector">
+          ×
+        </button>
+      </div>
+
+      <div className="inspectorMeter" aria-hidden="true">
+        <div className="inspectorMeterFill" style={{ width: `${pct100}%` }} />
+      </div>
+
+      <div className="kv">
+        <div className="k">URL</div>
+        <div className="v mono">{url}</div>
+
+        <div className="k">Destination</div>
+        <div className="v mono">{d.dest_dir}</div>
+
+        <div className="k">Speed</div>
+        <div className="v mono">{formatSpeed(speed)}</div>
+
+        <div className="k">ETA</div>
+        <div className="v mono">{formatEta(eta)}</div>
+
+        <div className="k">Ranges</div>
+        <div className="v mono">{d.supports_ranges == null ? 'unknown' : d.supports_ranges ? 'supported' : 'no'}</div>
+
+        <div className="k">Mirror</div>
+        <div className="v mono">{d.mirror_used ?? '—'}</div>
+      </div>
+
+      <div className="inspectorActions">
+        <button className="btn2" onClick={props.onOpenFolder}>
+          Open folder
+        </button>
+        <button className="btn2" onClick={props.onPauseResume}>
+          Pause / Resume
+        </button>
+        <button className="btn2" onClick={props.onRetry}>
+          Retry
+        </button>
+        <button className="btn2" onClick={props.onProxyRetry} title="Allowlist this domain for proxy and retry">
+          Proxy + retry
+        </button>
+        <button className="btn2 danger" onClick={props.onDelete}>
+          Delete
+        </button>
+      </div>
+
+      {status === 'COMPLETED' ? <div className="inspectorNote mono muted">{tookText(d)}</div> : null}
     </div>
   )
 }

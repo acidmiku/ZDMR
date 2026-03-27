@@ -1,52 +1,72 @@
 :root {
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, 'Apple Color Emoji',
-    'Segoe UI Emoji';
-  line-height: 1.4;
-  font-weight: 400;
+  /* Typography */
+  --font-display: 'Fraunces', ui-serif, Georgia, serif;
+  --font-body: 'Spline Sans', ui-sans-serif, system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+  --font-mono: 'Fragment Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+
+  font-family: var(--font-body);
+  line-height: 1.35;
+  font-weight: 420;
+  letter-spacing: 0.01em;
+
+  /* Layout tokens */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --shadow-lg: 0 26px 80px rgba(0, 0, 0, 0.55);
+
+  /* Night Freight (default) */
   color-scheme: dark;
-  --bg: #0a0e14;
-  --panel: #0f141c;
-  --panel2: rgba(255, 255, 255, 0.02);
-  --border: rgba(255, 255, 255, 0.08);
-  --border2: rgba(255, 255, 255, 0.06);
-  --text: #e6edf3;
-  --muted: rgba(230, 237, 243, 0.75);
-  --accent: #78aaff;
-  --accent2: rgba(120, 170, 255, 0.18);
-  --error: #ff5a5a;
+  --bg: oklch(0.14 0.02 255);
+  --panel: oklch(0.18 0.02 255);
+  --panel2: color-mix(in oklab, var(--panel), white 2%);
+  --border: color-mix(in oklab, white, transparent 88%);
+  --border2: color-mix(in oklab, white, transparent 92%);
+  --text: oklch(0.92 0.02 255);
+  --muted: color-mix(in oklab, var(--text), transparent 32%);
+
+  --accent: oklch(0.86 0.23 136); /* acid freight green */
+  --accent2: color-mix(in oklab, var(--accent), transparent 82%);
+  --accent3: oklch(0.72 0.17 250); /* cobalt */
+  --danger: oklch(0.64 0.24 20);
+
   background: var(--bg);
   color: var(--text);
-  text-rendering: optimizeLegibility;
+  text-rendering: geometricPrecision;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 [data-theme='mirage'] {
   color-scheme: dark;
-  --bg: #1f2430;
-  --panel: #232a3a;
-  --panel2: rgba(255, 255, 255, 0.03);
-  --border: rgba(255, 255, 255, 0.10);
-  --border2: rgba(255, 255, 255, 0.07);
-  --text: #cbccc6;
-  --muted: rgba(203, 204, 198, 0.72);
-  --accent: #ffcc66;
-  --accent2: rgba(255, 204, 102, 0.18);
-  --error: #ff6666;
+  /* amber desert radar */
+  --bg: oklch(0.19 0.03 265);
+  --panel: oklch(0.23 0.03 265);
+  --panel2: color-mix(in oklab, var(--panel), white 3%);
+  --border: color-mix(in oklab, white, transparent 86%);
+  --border2: color-mix(in oklab, white, transparent 91%);
+  --text: oklch(0.90 0.03 95);
+  --muted: color-mix(in oklab, var(--text), transparent 40%);
+  --accent: oklch(0.86 0.17 80);
+  --accent2: color-mix(in oklab, var(--accent), transparent 82%);
+  --accent3: oklch(0.76 0.12 210);
+  --danger: oklch(0.64 0.24 20);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #fafafa;
-  --panel: #ffffff;
-  --panel2: rgba(0, 0, 0, 0.02);
-  --border: rgba(0, 0, 0, 0.10);
-  --border2: rgba(0, 0, 0, 0.07);
-  --text: #2a2f35;
-  --muted: rgba(42, 47, 53, 0.70);
-  --accent: #ff8f40;
-  --accent2: rgba(255, 143, 64, 0.18);
-  --error: #d83b3b;
+  /* paper manifest */
+  --bg: oklch(0.97 0.01 95);
+  --panel: oklch(0.995 0.004 95);
+  --panel2: color-mix(in oklab, var(--panel), black 2%);
+  --border: color-mix(in oklab, black, transparent 86%);
+  --border2: color-mix(in oklab, black, transparent 92%);
+  --text: oklch(0.22 0.02 255);
+  --muted: color-mix(in oklab, var(--text), transparent 38%);
+  --accent: oklch(0.72 0.21 136);
+  --accent2: color-mix(in oklab, var(--accent), transparent 82%);
+  --accent3: oklch(0.60 0.16 250);
+  --danger: oklch(0.56 0.22 25);
 }
 
 html,
@@ -54,6 +74,18 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+
+body {
+  background:
+    radial-gradient(1200px 700px at 12% 5%, color-mix(in oklab, var(--accent3), transparent 86%), transparent 62%),
+    radial-gradient(900px 520px at 88% 14%, color-mix(in oklab, var(--accent), transparent 90%), transparent 60%),
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--text), transparent 96%) 0 1px,
+      transparent 1px 12px
+    ),
+    var(--bg);
 }
 
 * {
@@ -64,4 +96,13 @@ button,
 input,
 textarea {
   font: inherit;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent), transparent 65%);
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent), transparent 20%);
+  outline-offset: 2px;
 }

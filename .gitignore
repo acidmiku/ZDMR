@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Rust / Tauri
+src-tauri/target/
+target/
+
+# Tauri generated WixTools
+src-tauri/WixTools/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -22,3 +29,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cursor
+.cursor/
