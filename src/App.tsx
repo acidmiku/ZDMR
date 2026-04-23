@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import './App.css'
@@ -7,6 +7,8 @@ import type { AddDownloadsRequest, DownloadProgressUpdate, DownloadRecord, NewBa
 
 const EVENT_PROGRESS_BATCH = 'zdmr://progress_batch'
 const EVENT_DOWNLOADS_CHANGED = 'zdmr://downloads_changed'
+
+const APP_VERSION = '0.1.5'
 
 function parseUrlsFromText(text: string): string[] {
   const parts = text
@@ -82,6 +84,20 @@ function isActive(status: string) {
   return status === 'DOWNLOADING' || status === 'QUEUED'
 }
 
+function MenuItem(props: { label: string; underlineIdx?: number; onClick?: () => void; disabled?: boolean }) {
+  const { label, underlineIdx = 0, onClick, disabled } = props
+  const before = label.slice(0, underlineIdx)
+  const u = label.charAt(underlineIdx)
+  const after = label.slice(underlineIdx + 1)
+  return (
+    <button className="menuItem" onClick={onClick} disabled={disabled}>
+      {before}
+      <u>{u}</u>
+      {after}
+    </button>
+  )
+}
+
 export default function App() {
   const [downloads, setDownloads] = useState<DownloadRecord[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -107,7 +123,6 @@ export default function App() {
     setDownloads(list)
     const sid = selectedIdRef.current
     if (sid && !list.some((d) => d.id === sid)) setSelectedId(null)
-    // Avoid stale “DOWNLOADING” progress overriding DB status after completion.
     const active = new Set(list.filter((d) => d.status === 'DOWNLOADING' || d.status === 'QUEUED').map((d) => d.id))
     setProgressById((prev) => {
       const next: Record<string, DownloadProgressUpdate> = {}
@@ -123,6 +138,17 @@ export default function App() {
     const r = await invoke<RulesSnapshot>('cmd_list_rules')
     setSettings(s)
     setRules(r)
+  }
+
+  async function clearCompleted() {
+    await invoke('cmd_clear_completed_downloads')
+    await refreshDownloads()
+    setSelectedId(null)
+  }
+
+  async function openSettings() {
+    await refreshSettingsAndRules()
+    setSettingsOpen(true)
   }
 
   useEffect(() => {
@@ -145,9 +171,7 @@ export default function App() {
       refreshDownloads()
     }).then((unsub) => unsubs.push(unsub))
 
-    // Ctrl+V / paste-to-add while focused: silently add downloads using defaults.
     const onPaste = (ev: ClipboardEvent) => {
-      // Do not hijack paste in modals / input fields.
       if (modalOpenRef.current) return
       const t = ev.target as HTMLElement | null
       if (t) {
@@ -191,7 +215,6 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    // Apply theme to the root element (CSS variables in index.css).
     const theme = settings?.theme ?? 'dark'
     document.documentElement.dataset.theme = theme
   }, [settings?.theme])
@@ -242,80 +265,165 @@ export default function App() {
     return { d, p, bytes, total, pct }
   }, [downloads, progressById, selectedId])
 
+  const overallLamp =
+    statusSummary.counts.ERROR > 0
+      ? 'err'
+      : statusSummary.counts.DOWNLOADING > 0
+        ? 'on'
+        : statusSummary.counts.PAUSED > 0
+          ? 'warn'
+          : 'idle'
+
+  const overallLabel =
+    statusSummary.counts.DOWNLOADING > 0
+      ? 'Transferring'
+      : statusSummary.counts.QUEUED > 0
+        ? 'Queued'
+        : statusSummary.counts.ERROR > 0
+          ? 'Attention required'
+          : 'Ready'
+
   return (
     <div className="shell" data-has-selection={selected ? 'true' : 'false'}>
-      <div className="grain" aria-hidden="true" />
+      <div className="titlebar" aria-hidden="true">
+        <div className="titlebarDot" />
+        <div className="titlebarCaption">
+          Z-DMR — Download Manager <span style={{ opacity: 0.7 }}>· enterprise transfer utility</span>
+        </div>
+        <div className="titlebarBadge">build {APP_VERSION}</div>
+      </div>
 
-      <aside className="rail">
-        <div className="brandBlock">
-          <div className="brandMark" aria-hidden="true">
-            Z
+      <div className="menubar" role="menubar" aria-label="Application menu">
+        <MenuItem label="File" onClick={() => setBatchOpen(true)} />
+        <MenuItem label="Edit" underlineIdx={0} onClick={() => { /* decorative */ }} />
+        <MenuItem label="View" underlineIdx={0} onClick={() => { /* decorative */ }} />
+        <MenuItem label="Tools" underlineIdx={0} onClick={() => { openSettings() }} />
+        <MenuItem label="Help" underlineIdx={0} onClick={() => window.alert(`Z-DMR ${APP_VERSION}\nEnterprise transfer utility.\n\nPaste a URL anywhere in the main window to queue a download.\nRight-click a row for per-item actions.`)} />
+      </div>
+
+      <div className="toolbar" role="toolbar" aria-label="Primary toolbar">
+        <button className="tbtn" onClick={() => setBatchOpen(true)}>
+          <span className="tbtnIcon">+</span>
+          New Batch...
+        </button>
+        <button className="tbtn" onClick={openSettings}>
+          <span className="tbtnIcon">⚙</span>
+          Settings...
+        </button>
+        <span className="sep" />
+        <button className="tbtn" onClick={clearCompleted} disabled={statusSummary.counts.COMPLETED === 0}>
+          <span className="tbtnIcon">×</span>
+          Clear Completed
+        </button>
+        <button className="tbtn" onClick={() => refreshDownloads()}>
+          <span className="tbtnIcon">↻</span>
+          Refresh
+        </button>
+        <span className="sep" />
+        <button
+          className="tbtn"
+          disabled={!selected}
+          onClick={() => {
+            if (!selected) return
+            const status = selected.p?.status ?? selected.d.status
+            if (status === 'PAUSED') invoke('cmd_resume_download', { id: selected.d.id }).catch(() => {})
+            else invoke('cmd_pause_download', { id: selected.d.id }).catch(() => {})
+          }}
+        >
+          <span className="tbtnIcon iconPause" aria-hidden="true" />
+          Pause / Resume
+        </button>
+        <button
+          className="tbtn"
+          disabled={!selected}
+          onClick={() => {
+            if (!selected) return
+            invoke('cmd_retry_download', { id: selected.d.id }).catch(() => {})
+          }}
+        >
+          <span className="tbtnIcon">↻</span>
+          Retry
+        </button>
+
+        <div className="spacer" />
+
+        <div className="statusMono" style={{ color: 'var(--muted)' }}>
+          {rows.length} item{rows.length === 1 ? '' : 's'} · {formatStatusbarSpeed(statusSummary.totalBps)}
+        </div>
+      </div>
+
+      <aside className="rail" aria-label="Task pane">
+        <div className="taskgroup">
+          <div className="taskgroupHeader">
+            <span className="chev">▼</span>
+            Download Tasks
           </div>
-          <div className="brandText">
-            <div className="brandName">Z‑DMR</div>
-            <div className="brandTag">download manifest / control room</div>
+          <div className="taskgroupBody">
+            <button className="taskLink" onClick={() => setBatchOpen(true)}>New batch download...</button>
+            <button className="taskLink" onClick={openSettings}>Configure preferences...</button>
+            <button
+              className="taskLink"
+              onClick={clearCompleted}
+              disabled={statusSummary.counts.COMPLETED === 0}
+              style={statusSummary.counts.COMPLETED === 0 ? { color: 'var(--muted-2)', textDecoration: 'none', cursor: 'not-allowed' } : undefined}
+            >
+              Clear completed items
+            </button>
+            <button className="taskLink" onClick={() => refreshDownloads()}>Refresh queue</button>
+            <button className="taskLink" onClick={() => invoke('cmd_open_logs_folder').catch(() => {})}>Open log directory</button>
           </div>
         </div>
 
-        <div className="railActions">
-          <button className="cmd primary" onClick={() => setBatchOpen(true)}>
-            <span className="cmdKicker">New</span>
-            <span className="cmdTitle">Batch download</span>
-          </button>
-          <button
-            className="cmd"
-            onClick={async () => {
-              await refreshSettingsAndRules()
-              setSettingsOpen(true)
-            }}
-          >
-            <span className="cmdKicker">Tune</span>
-            <span className="cmdTitle">Settings + rules</span>
-          </button>
-          <button
-            className="cmd danger"
-            onClick={async () => {
-              await invoke('cmd_clear_completed_downloads')
-              await refreshDownloads()
-              setSelectedId(null)
-            }}
-          >
-            <span className="cmdKicker">Clean</span>
-            <span className="cmdTitle">Clear completed</span>
-          </button>
+        <div className="taskgroup">
+          <div className="taskgroupHeader">
+            <span className="chev">▼</span>
+            Statistics
+          </div>
+          <div className="taskgroupBody">
+            <dl className="taskKV">
+              <dt>Throughput</dt>
+              <dd>{formatStatusbarSpeed(statusSummary.totalBps)}</dd>
+              <dt>Active</dt>
+              <dd className={statusSummary.counts.DOWNLOADING > 0 ? 'ok' : ''}>{statusSummary.counts.DOWNLOADING}</dd>
+              <dt>Queued</dt>
+              <dd className={statusSummary.counts.QUEUED > 0 ? 'warn' : ''}>{statusSummary.counts.QUEUED}</dd>
+              <dt>Paused</dt>
+              <dd>{statusSummary.counts.PAUSED}</dd>
+              <dt>Errors</dt>
+              <dd className={statusSummary.counts.ERROR > 0 ? 'err' : ''}>{statusSummary.counts.ERROR}</dd>
+              <dt>Completed</dt>
+              <dd>{statusSummary.counts.COMPLETED}</dd>
+            </dl>
+          </div>
         </div>
 
-        <div className="railTelemetry">
-          <div className="telemetryTop">
-            <div className="telemetryLabel">Throughput</div>
-            <div className="telemetryValue">{formatStatusbarSpeed(statusSummary.totalBps)}</div>
+        <div className="taskgroup">
+          <div className="taskgroupHeader">
+            <span className="chev">▼</span>
+            Legend
           </div>
-
-          <div className="counters">
-            <div className="counter">
-              <div className="counterN">{statusSummary.counts.DOWNLOADING}</div>
-              <div className="counterL">downloading</div>
-            </div>
-            <div className="counter">
-              <div className="counterN">{statusSummary.counts.QUEUED}</div>
-              <div className="counterL">queued</div>
-            </div>
-            <div className="counter">
-              <div className="counterN">{statusSummary.counts.PAUSED}</div>
-              <div className="counterL">paused</div>
-            </div>
-            <div className="counter">
-              <div className="counterN">{statusSummary.counts.ERROR}</div>
-              <div className="counterL">error</div>
-            </div>
-            <div className="counter">
-              <div className="counterN">{statusSummary.counts.COMPLETED}</div>
-              <div className="counterL">done</div>
+          <div className="taskgroupBody">
+            <div className="legend">
+              <span><span className="swatch dl" />Active</span>
+              <span><span className="swatch q" />Queued</span>
+              <span><span className="swatch pa" />Paused</span>
+              <span><span className="swatch dn" />Done</span>
+              <span><span className="swatch er" />Error</span>
             </div>
           </div>
+        </div>
 
-          <div className="hotHint">
-            Paste anywhere to enqueue. Right‑click a card for actions. Delete/Backspace deletes selection.
+        <div className="taskgroup">
+          <div className="taskgroupHeader">
+            <span className="chev">▼</span>
+            Instructions
+          </div>
+          <div className="taskgroupBody">
+            <div className="hotHint">
+              Paste a URL with <kbd>Ctrl</kbd>+<kbd>V</kbd> to enqueue automatically.
+              Right-click a row to access per-item actions. Press <kbd>Delete</kbd> to remove the
+              selected item.
+            </div>
           </div>
         </div>
       </aside>
@@ -323,24 +431,24 @@ export default function App() {
       <main className="deck">
         <div className="deckHeader">
           <div className="deckTitle">
-            <div className="deckH">Queue</div>
-            <div className="deckSub">Live progress stream · {filteredRows.length} shown</div>
+            <div className="deckH">Transfer Queue</div>
+            <div className="deckSub">{filteredRows.length} of {rows.length} item{rows.length === 1 ? '' : 's'} shown</div>
           </div>
 
           <div className="filters" role="tablist" aria-label="Filter downloads">
-            <button className={`chip ${filter === 'ALL' ? 'on' : ''}`} onClick={() => setFilter('ALL')}>
+            <button className={`chip ${filter === 'ALL' ? 'on' : ''}`} onClick={() => setFilter('ALL')} role="tab" aria-selected={filter === 'ALL'}>
               All
             </button>
-            <button className={`chip ${filter === 'ACTIVE' ? 'on' : ''}`} onClick={() => setFilter('ACTIVE')}>
+            <button className={`chip ${filter === 'ACTIVE' ? 'on' : ''}`} onClick={() => setFilter('ACTIVE')} role="tab" aria-selected={filter === 'ACTIVE'}>
               Active
             </button>
-            <button className={`chip ${filter === 'PAUSED' ? 'on' : ''}`} onClick={() => setFilter('PAUSED')}>
+            <button className={`chip ${filter === 'PAUSED' ? 'on' : ''}`} onClick={() => setFilter('PAUSED')} role="tab" aria-selected={filter === 'PAUSED'}>
               Paused
             </button>
-            <button className={`chip ${filter === 'COMPLETED' ? 'on' : ''}`} onClick={() => setFilter('COMPLETED')}>
+            <button className={`chip ${filter === 'COMPLETED' ? 'on' : ''}`} onClick={() => setFilter('COMPLETED')} role="tab" aria-selected={filter === 'COMPLETED'}>
               Completed
             </button>
-            <button className={`chip ${filter === 'ERROR' ? 'on' : ''}`} onClick={() => setFilter('ERROR')}>
+            <button className={`chip ${filter === 'ERROR' ? 'on' : ''}`} onClick={() => setFilter('ERROR')} role="tab" aria-selected={filter === 'ERROR'}>
               Error
             </button>
           </div>
@@ -349,84 +457,108 @@ export default function App() {
         <div className="queue">
           {rows.length === 0 ? (
             <div className="emptyHero">
-              <div className="emptyTitle">Paste a URL.</div>
+              <div className="emptyBar">No transfers scheduled</div>
+              <div className="emptyTitle">The queue is empty.</div>
               <div className="emptyBody">
-                Z‑DMR watches your clipboard paste. Press <kbd>Ctrl</kbd>+<kbd>V</kbd> anywhere in the window, or use “Batch download”.
+                Paste a URL from your clipboard (<kbd>Ctrl</kbd>+<kbd>V</kbd>) anywhere in this
+                window, or select <b>File → New Batch...</b> from the menu to enqueue multiple
+                items at once. Transfers will appear here in a tabular list.
               </div>
-              <div className="emptyFoot">Tip: Add multiple URLs at once — whitespace separated works.</div>
+              <div className="emptyFoot">Multiple whitespace-separated URLs are accepted.</div>
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="emptyHero">
-              <div className="emptyTitle">No matches.</div>
-              <div className="emptyBody">Try a different filter.</div>
+              <div className="emptyBar">Filter returned no rows</div>
+              <div className="emptyTitle">No items match the current filter.</div>
+              <div className="emptyBody">
+                Select a different tab above to change the visible subset.
+              </div>
             </div>
           ) : (
-            filteredRows.map(({ d, p, bytes, total, pct }, idx) => {
-              const status = p?.status ?? d.status
-              const statusDetail = p?.status_detail ?? null
-              const speed = p?.speed_bps ?? 0
-              const eta = p?.eta_seconds ?? null
-              const err = p?.error_message ?? d.error_message
-              const pct100 = Math.max(0, Math.min(100, pct * 100))
-              const statusText =
-                status === 'ERROR'
-                  ? err ?? 'Error'
-                  : statusDetail
-                    ? statusDetail
-                    : status
-              return (
-                <div
-                  key={d.id}
-                  className={`card ${selectedId === d.id ? 'selected' : ''} ${status === 'ERROR' ? 'error' : ''}`}
-                  tabIndex={0}
-                  style={{ ['--i' as never]: idx } as CSSProperties}
-                  onClick={() => setSelectedId(d.id)}
-                  onContextMenu={(ev) => {
-                    ev.preventDefault()
-                    showContextMenu(ev.clientX, ev.clientY, d, status)
-                  }}
-                >
-                  <div className="cardTop">
-                    <div className="cardTitle">
-                      <div className="fileName">{d.final_filename ?? '(resolving...)'}</div>
-                      <div className="tags">
-                        <span className={`tag s-${status.toLowerCase()}`}>{status}</span>
-                        {d.forced_proxy ? <span className="tag subtle">proxied</span> : null}
-                      </div>
-                    </div>
-                    <div className="cardRight">
-                      <div className="cardStatus">{statusText}</div>
-                      <div className="cardMeta">
-                        <span className="mono">{formatBytes(bytes)}</span>
-                        {total ? <span className="mono muted"> / {formatBytes(total)}</span> : null}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="meter" aria-hidden="true">
-                    <div className="meterFill" style={{ width: `${pct100}%` }} />
-                    <div className="meterShine" />
-                    {skin === 'nyan' ? (
-                      <img className="nyanCat" src={nyanCatUrl} alt="" draggable={false} style={{ left: `${pct100}%` }} />
-                    ) : null}
-                  </div>
-
-                  <div className="cardBot">
-                    {status === 'COMPLETED' ? (
-                      <>
-                        <div className="mono muted">completed</div>
-                        <div className="mono">{tookText(d)}</div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="mono">{formatSpeed(speed)}</div>
-                        <div className="mono muted">ETA {formatEta(eta)}</div>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )
-            })
+            <table className="queueTable" role="grid">
+              <colgroup>
+                <col />
+                <col style={{ width: '110px' }} />
+                <col style={{ width: '240px' }} />
+                <col style={{ width: '140px' }} />
+                <col style={{ width: '90px' }} />
+                <col style={{ width: '80px' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th>Progress</th>
+                  <th>Size</th>
+                  <th>Speed</th>
+                  <th>Remaining</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map(({ d, p, bytes, total, pct }, idx) => {
+                  const status = p?.status ?? d.status
+                  const statusDetail = p?.status_detail ?? null
+                  const speed = p?.speed_bps ?? 0
+                  const eta = p?.eta_seconds ?? null
+                  const pct100 = Math.max(0, Math.min(100, pct * 100))
+                  const statusText =
+                    status === 'ERROR'
+                      ? 'Error'
+                      : statusDetail
+                        ? statusDetail
+                        : status.charAt(0) + status.slice(1).toLowerCase()
+                  const rowClass = [
+                    idx % 2 === 0 ? 'row-even' : 'row-odd',
+                    selectedId === d.id ? 'selected' : '',
+                    status === 'ERROR' ? 'error' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                  return (
+                    <tr
+                      key={d.id}
+                      className={rowClass}
+                      tabIndex={0}
+                      onClick={() => setSelectedId(d.id)}
+                      onDoubleClick={() =>
+                        invoke('cmd_open_download_folder', { dest_dir: d.dest_dir }).catch(() => {})
+                      }
+                      onContextMenu={(ev) => {
+                        ev.preventDefault()
+                        setSelectedId(d.id)
+                        showContextMenu(ev.clientX, ev.clientY, d, status)
+                      }}
+                    >
+                      <td className="cellFile" title={d.final_filename ?? d.original_url}>
+                        <span className="docIcon" aria-hidden="true" />
+                        {d.final_filename ?? '(resolving…)'}
+                        {d.forced_proxy ? <span className="tag subtle" style={{ marginLeft: 6 }}>proxied</span> : null}
+                      </td>
+                      <td className="cellStatus">
+                        <span className={`tag s-${status.toLowerCase()}`}>{statusText}</span>
+                      </td>
+                      <td>
+                        <div className="progressCell">
+                          <div className="rowMeter" aria-hidden="true">
+                            <div className="rowMeterFill" style={{ width: `${pct100}%` }} />
+                            {skin === 'nyan' ? (
+                              <img className="nyanCat" src={nyanCatUrl} alt="" draggable={false} style={{ left: `${pct100}%` }} />
+                            ) : null}
+                          </div>
+                          <span className="rowMeterPct mono">{total ? `${pct100.toFixed(0)}%` : '—'}</span>
+                        </div>
+                      </td>
+                      <td className="cellNum">
+                        {formatBytes(bytes)}
+                        {total ? ` / ${formatBytes(total)}` : ''}
+                      </td>
+                      <td className="cellNum">{status === 'COMPLETED' ? '—' : formatSpeed(speed)}</td>
+                      <td className="cellNum">{status === 'COMPLETED' ? '—' : formatEta(eta)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           )}
         </div>
       </main>
@@ -459,11 +591,33 @@ export default function App() {
           />
         ) : (
           <div className="drawerEmpty">
-            <div className="drawerEmptyTitle">Select a download.</div>
-            <div className="drawerEmptyBody">You’ll get details, actions, and a clean status timeline.</div>
+            <div className="drawerEmptyTitle">Item Properties</div>
+            <div className="drawerEmptyBody">
+              No item is selected. Click any row in the transfer queue to view its full details,
+              destination path, and per-item controls.
+            </div>
           </div>
         )}
       </aside>
+
+      <div className="statusbar" role="status" aria-live="polite">
+        <div className="statusSection">
+          <span className={`statusLamp ${overallLamp}`} />
+          {overallLabel}
+        </div>
+        <div className="statusSection grow statusMono">
+          {statusSummary.counts.DOWNLOADING} active · {statusSummary.counts.QUEUED} queued · {statusSummary.counts.PAUSED} paused · {statusSummary.counts.COMPLETED} done · {statusSummary.counts.ERROR} error
+        </div>
+        <div className="statusSection statusMono">
+          ↓ {formatStatusbarSpeed(statusSummary.totalBps)}
+        </div>
+        <div className="statusSection statusMono">
+          {statusSummary.counts.DOWNLOADING > 0 ? <span className="statusBlinkDot" /> : null}
+          CONN: {statusSummary.counts.DOWNLOADING > 0 ? 'BUSY' : 'IDLE'}
+        </div>
+        <div className="statusSection">Z-DMR {APP_VERSION}</div>
+        <div className="gripper" aria-hidden="true" />
+      </div>
 
       {batchOpen && settings && (
         <BatchModal
@@ -487,7 +641,6 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onSave={async (s, r) => {
             await invoke('cmd_set_settings', { s })
-            // rules are saved per-action inside the modal (simple + deterministic)
             setSettings(s)
             setRules(r)
             setSettingsOpen(false)
@@ -515,65 +668,84 @@ function Inspector(props: {
   const eta = p?.eta_seconds ?? null
   const pct100 = Math.max(0, Math.min(100, pct * 100))
   const url = d.resolved_url ?? d.original_url
+  const err = p?.error_message ?? d.error_message
 
   return (
     <div className="inspector">
       <div className="inspectorTop">
-        <div className="inspectorTitle">
-          <div className="inspectorH">{d.final_filename ?? '(resolving...)'}</div>
-          <div className="inspectorSub">
-            <span className={`tag s-${status.toLowerCase()}`}>{status}</span>
-            <span className="mono muted">{formatBytes(bytes)}{total ? ` / ${formatBytes(total)}` : ''}</span>
-          </div>
+        <div className="propsHeader">
+          <span className="propsTitle">Item Properties</span>
+          <button className="iconX" onClick={props.onClose} aria-label="Close inspector" title="Close">×</button>
         </div>
-        <button className="iconX" onClick={props.onClose} aria-label="Close inspector">
-          ×
-        </button>
+        <div className="inspectorSub">
+          <span className="inspectorH" title={d.final_filename ?? ''}>{d.final_filename ?? '(resolving…)'}</span>
+        </div>
+        <div className="inspectorSub" style={{ borderBottom: 0 }}>
+          <span className={`tag s-${status.toLowerCase()}`}>{status}</span>
+          <span className="mono muted">
+            {formatBytes(bytes)}{total ? ` / ${formatBytes(total)}` : ''}
+            {total ? ` · ${pct100.toFixed(1)}%` : ''}
+          </span>
+        </div>
       </div>
 
       <div className="inspectorMeter" aria-hidden="true">
         <div className="inspectorMeterFill" style={{ width: `${pct100}%` }} />
       </div>
 
-      <div className="kv">
-        <div className="k">URL</div>
-        <div className="v mono">{url}</div>
+      <div className="propsBody">
+        <fieldset className="fieldset">
+          <legend className="fieldsetLegend">Transfer Details</legend>
+          <div className="kv">
+            <div className="k">URL</div>
+            <div className="v mono">{url}</div>
 
-        <div className="k">Destination</div>
-        <div className="v mono">{d.dest_dir}</div>
+            <div className="k">Destination</div>
+            <div className="v mono">{d.dest_dir}</div>
 
-        <div className="k">Speed</div>
-        <div className="v mono">{formatSpeed(speed)}</div>
+            <div className="k">Speed</div>
+            <div className="v mono">{formatSpeed(speed)}</div>
 
-        <div className="k">ETA</div>
-        <div className="v mono">{formatEta(eta)}</div>
+            <div className="k">ETA</div>
+            <div className="v mono">{formatEta(eta)}</div>
 
-        <div className="k">Ranges</div>
-        <div className="v mono">{d.supports_ranges == null ? 'unknown' : d.supports_ranges ? 'supported' : 'no'}</div>
+            <div className="k">Ranges</div>
+            <div className="v mono">{d.supports_ranges == null ? 'unknown' : d.supports_ranges ? 'supported' : 'no'}</div>
 
-        <div className="k">Mirror</div>
-        <div className="v mono">{d.mirror_used ?? '—'}</div>
+            <div className="k">Mirror</div>
+            <div className="v mono">{d.mirror_used ?? '—'}</div>
+
+            <div className="k">Proxy</div>
+            <div className="v mono">{d.forced_proxy ? (d.forced_proxy_url ?? 'yes') : '—'}</div>
+
+            {err ? (
+              <>
+                <div className="k" style={{ color: 'var(--danger)' }}>Error</div>
+                <div className="v mono" style={{ color: 'var(--danger)' }}>
+                  {d.error_code ? `[${d.error_code}] ` : ''}
+                  {err}
+                </div>
+              </>
+            ) : null}
+          </div>
+        </fieldset>
+
+        {status === 'COMPLETED' ? (
+          <div className="inspectorNote mono">{tookText(d)}</div>
+        ) : null}
       </div>
 
       <div className="inspectorActions">
-        <button className="btn2" onClick={props.onOpenFolder}>
-          Open folder
-        </button>
-        <button className="btn2" onClick={props.onPauseResume}>
-          Pause / Resume
-        </button>
-        <button className="btn2" onClick={props.onRetry}>
-          Retry
-        </button>
+        <button className="btn2" onClick={props.onOpenFolder}>Open folder</button>
+        <button className="btn2" onClick={props.onPauseResume}>Pause / Resume</button>
+        <button className="btn2" onClick={props.onRetry}>Retry</button>
         <button className="btn2" onClick={props.onProxyRetry} title="Allowlist this domain for proxy and retry">
           Proxy + retry
         </button>
-        <button className="btn2 danger" onClick={props.onDelete}>
-          Delete
+        <button className="btn2 danger" onClick={props.onDelete} style={{ gridColumn: '1 / -1' }}>
+          Delete item
         </button>
       </div>
-
-      {status === 'COMPLETED' ? <div className="inspectorNote mono muted">{tookText(d)}</div> : null}
     </div>
   )
 }
@@ -613,7 +785,7 @@ function ContextMenu() {
           hideContextMenu()
         }}
       >
-        Open folder
+        Open containing folder
       </button>
       <button
         onClick={() => {
@@ -625,7 +797,7 @@ function ContextMenu() {
           hideContextMenu()
         }}
       >
-        Pause / Resume
+        Pause / Resume transfer
       </button>
       <button
         onClick={() => {
@@ -635,18 +807,9 @@ function ContextMenu() {
           hideContextMenu()
         }}
       >
-        Retry
+        Retry transfer
       </button>
-      <button
-        onClick={() => {
-          const el = document.getElementById('ctx')!
-          const id = el.dataset.id!
-          invoke('cmd_delete_download', { id }).catch(() => {})
-          hideContextMenu()
-        }}
-      >
-        Delete
-      </button>
+      <hr />
       <button
         onClick={() => {
           const el = document.getElementById('ctx')!
@@ -656,7 +819,18 @@ function ContextMenu() {
           hideContextMenu()
         }}
       >
-        Add domain to proxy list and retry
+        Allowlist domain for proxy &amp; retry
+      </button>
+      <hr />
+      <button
+        onClick={() => {
+          const el = document.getElementById('ctx')!
+          const id = el.dataset.id!
+          invoke('cmd_delete_download', { id }).catch(() => {})
+          hideContextMenu()
+        }}
+      >
+        Remove from list
       </button>
     </div>
   )
@@ -666,36 +840,44 @@ function BatchModal(props: { defaultDir: string; canUseProxy: boolean; onClose: 
   const [dest, setDest] = useState(props.defaultDir)
   const [text, setText] = useState('')
   const [useProxy, setUseProxy] = useState(false)
+  const count = useMemo(() => parseUrlsFromText(text.replace(/\r/g, '\n')).length, [text])
   return (
     <div className="modalBackdrop" onMouseDown={props.onClose}>
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modalTitle">New Batch Download</div>
-        <label className="field">
-          <div className="label">Destination folder</div>
-          <input value={dest} onChange={(e) => setDest(e.target.value)} />
-        </label>
-        <label className="field">
-          <div className="label">URLs (newline-separated)</div>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} />
-        </label>
-        <label className="field">
-          <div className="rowInline">
-            <input
-              type="checkbox"
-              checked={useProxy}
-              disabled={!props.canUseProxy}
-              onChange={(e) => setUseProxy(e.target.checked)}
-            />
-            <span>Download through proxy</span>
+        <div className="modalTitle">
+          <span className="titleDot">i</span>
+          <span className="titleCaption">New Batch Download</span>
+          <button className="iconX" onClick={props.onClose} aria-label="Close dialog">×</button>
+        </div>
+        <div className="modalBody">
+          <div className="field">
+            <label className="label" htmlFor="bd-dest">Destination folder</label>
+            <input id="bd-dest" value={dest} onChange={(e) => setDest(e.target.value)} />
           </div>
-          {!props.canUseProxy && <div className="hint">Set a proxy address in Settings first.</div>}
-        </label>
+          <div className="field">
+            <label className="label" htmlFor="bd-urls">URLs (one per line, whitespace is OK)</label>
+            <textarea id="bd-urls" value={text} onChange={(e) => setText(e.target.value)} rows={10} />
+            <div className="hint">{count} valid URL{count === 1 ? '' : 's'} detected.</div>
+          </div>
+          <div className="field">
+            <label className="rowInline">
+              <input
+                type="checkbox"
+                checked={useProxy}
+                disabled={!props.canUseProxy}
+                onChange={(e) => setUseProxy(e.target.checked)}
+              />
+              <span>Download through configured proxy</span>
+            </label>
+            {!props.canUseProxy && <div className="hint">Set a proxy address in Settings first.</div>}
+          </div>
+        </div>
         <div className="modalActions">
-          <button className="btn" onClick={props.onClose}>
-            Cancel
-          </button>
+          <div className="spacer" />
+          <button className="btn" onClick={props.onClose}>Cancel</button>
           <button
             className="btn primary"
+            disabled={count === 0}
             onClick={() => {
               const urls = parseUrlsFromText(text.replace(/\r/g, '\n')).filter((u) => u.includes('://'))
               if (urls.length === 0) return
@@ -723,75 +905,92 @@ function SettingsModal(props: {
   return (
     <div className="modalBackdrop" onMouseDown={props.onClose}>
       <div className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="modalTitle">Settings</div>
+        <div className="modalTitle">
+          <span className="titleDot">i</span>
+          <span className="titleCaption">Preferences — Z-DMR {APP_VERSION}</span>
+          <button className="iconX" onClick={props.onClose} aria-label="Close dialog">×</button>
+        </div>
 
-        <div className="grid2">
-          <label className="field">
-            <div className="label">Default download folder</div>
-            <input
-              value={s.default_download_dir}
-              onChange={(e) => setS({ ...s, default_download_dir: e.target.value })}
-            />
-          </label>
+        <div className="modalBody">
+          <fieldset className="fieldset">
+            <legend className="fieldsetLegend">General</legend>
+            <div className="grid2">
+              <label className="field">
+                <div className="label">Default download folder</div>
+                <input
+                  value={s.default_download_dir}
+                  onChange={(e) => setS({ ...s, default_download_dir: e.target.value })}
+                />
+              </label>
 
-          <label className="field">
-            <div className="label">Global bandwidth limit (KB/s, 0 = unlimited)</div>
-            <input
-              value={Math.floor((s.bandwidth_limit_bps ?? 0) / 1024)}
-              onChange={(e) => {
-                const kb = parseInt(e.target.value || '0', 10)
-                setS({ ...s, bandwidth_limit_bps: kb > 0 ? kb * 1024 : null })
-              }}
-            />
-          </label>
+              <label className="field">
+                <div className="label">Global bandwidth limit (KB/s, 0 = unlimited)</div>
+                <input
+                  value={Math.floor((s.bandwidth_limit_bps ?? 0) / 1024)}
+                  onChange={(e) => {
+                    const kb = parseInt(e.target.value || '0', 10)
+                    setS({ ...s, bandwidth_limit_bps: kb > 0 ? kb * 1024 : null })
+                  }}
+                />
+              </label>
 
-          <label className="field">
-            <div className="label">Minimize to tray</div>
-            <input
-              type="checkbox"
-              checked={s.minimize_to_tray}
-              onChange={(e) => setS({ ...s, minimize_to_tray: e.target.checked })}
-            />
-          </label>
+              <div className="field">
+                <div className="label">Tray behavior</div>
+                <label className="rowInline">
+                  <input
+                    type="checkbox"
+                    checked={s.minimize_to_tray}
+                    onChange={(e) => setS({ ...s, minimize_to_tray: e.target.checked })}
+                  />
+                  <span>Minimize window to system tray</span>
+                </label>
+              </div>
 
-          <label className="field">
-            <div className="label">Theme</div>
-            <select
-              value={s.theme}
-              onChange={(e) => setS({ ...s, theme: e.target.value as SettingsSnapshot['theme'] })}
-            >
-              <option value="dark">Dark (default)</option>
-              <option value="mirage">Mirage</option>
-              <option value="light">Light</option>
-            </select>
-          </label>
+              <label className="field">
+                <div className="label">Global hotkey (toggle show/hide)</div>
+                <input
+                  placeholder="Ctrl+Shift+X"
+                  value={s.global_hotkey}
+                  onChange={(e) => setS({ ...s, global_hotkey: e.target.value })}
+                />
+                <div className="hint">Example: Ctrl+Shift+X.</div>
+              </label>
+            </div>
+          </fieldset>
 
-          <label className="field">
-            <div className="label">Skin</div>
-            <select
-              value={s.skin}
-              onChange={(e) => setS({ ...s, skin: e.target.value as SettingsSnapshot['skin'] })}
-            >
-              <option value="modern">Modern</option>
-              <option value="aero">Aero (glassy)</option>
-              <option value="festive">Festive (Christmas)</option>
-              <option value="nyan">Nyan</option>
-            </select>
-            <div className="hint">Skins change styling only (theme still controls base colors).</div>
-          </label>
+          <fieldset className="fieldset">
+            <legend className="fieldsetLegend">Appearance</legend>
+            <div className="grid2">
+              <label className="field">
+                <div className="label">Color theme</div>
+                <select
+                  value={s.theme}
+                  onChange={(e) => setS({ ...s, theme: e.target.value as SettingsSnapshot['theme'] })}
+                >
+                  <option value="light">Office Bone (default)</option>
+                  <option value="dark">Night Terminal</option>
+                  <option value="mirage">Amber CRT</option>
+                </select>
+              </label>
 
-          <label className="field">
-            <div className="label">Global hotkey (toggle show/hide)</div>
-            <input
-              placeholder="Ctrl+Shift+X"
-              value={s.global_hotkey}
-              onChange={(e) => setS({ ...s, global_hotkey: e.target.value })}
-            />
-            <div className="hint">Example: Ctrl+Shift+X. Leave as-is if you’re unsure.</div>
-          </label>
+              <label className="field">
+                <div className="label">Skin</div>
+                <select
+                  value={s.skin}
+                  onChange={(e) => setS({ ...s, skin: e.target.value as SettingsSnapshot['skin'] })}
+                >
+                  <option value="modern">Corporate</option>
+                  <option value="aero">Aero (glossier)</option>
+                  <option value="festive">Festive (holiday)</option>
+                  <option value="nyan">Nyan</option>
+                </select>
+                <div className="hint">Skins change styling only; theme controls base colors.</div>
+              </label>
+            </div>
+          </fieldset>
 
-          <div className="field">
-            <div className="label">Global proxy</div>
+          <fieldset className="fieldset">
+            <legend className="fieldsetLegend">Global proxy</legend>
             <div className="rowInline">
               <label className="rowInline">
                 <input
@@ -807,244 +1006,245 @@ function SettingsModal(props: {
                 onChange={(e) => setS({ ...s, global_proxy_url: e.target.value })}
               />
             </div>
-            <div className="hint">Proxy rules are allowlist-based: only matching domains use the proxy.</div>
-          </div>
-        </div>
+            <div className="hint">Proxy rules below are allowlist-based: only matching domains use the proxy.</div>
+          </fieldset>
 
-        <div className="sectionTitle">Proxy rules</div>
-        <div className="table">
-          <div className="thead">
-            <div>Pattern</div>
-            <div>Enabled</div>
-            <div>Use proxy</div>
-            <div />
-          </div>
-          {r.proxy_rules.map((pr) => (
-            <div key={pr.id} className="trow">
-              <input
-                value={pr.pattern}
-                onChange={(e) => {
-                  const next = { ...r, proxy_rules: r.proxy_rules.map((x) => (x.id === pr.id ? { ...x, pattern: e.target.value } : x)) }
-                  setR(next)
-                }}
-              />
-              <input
-                type="checkbox"
-                checked={pr.enabled}
-                onChange={(e) => {
-                  const next = { ...r, proxy_rules: r.proxy_rules.map((x) => (x.id === pr.id ? { ...x, enabled: e.target.checked } : x)) }
-                  setR(next)
-                }}
-              />
-              <input
-                type="checkbox"
-                checked={pr.use_proxy}
-                onChange={(e) => {
-                  const next = { ...r, proxy_rules: r.proxy_rules.map((x) => (x.id === pr.id ? { ...x, use_proxy: e.target.checked } : x)) }
-                  setR(next)
-                }}
-              />
-              <button
-                className="btn"
-                onClick={async () => {
-                  if (pr.id < 0) {
-                    setR({ ...r, proxy_rules: r.proxy_rules.filter((x) => x.id !== pr.id) })
-                  } else {
-                    await invoke('cmd_delete_proxy_rule', { id: pr.id })
+          <div className="sectionTitle">Proxy rules</div>
+          <div className="table">
+            <div className="thead">
+              <div>Pattern</div>
+              <div>Enabled</div>
+              <div>Use proxy</div>
+              <div />
+              <div />
+            </div>
+            {r.proxy_rules.map((pr) => (
+              <div key={pr.id} className="trow">
+                <input
+                  value={pr.pattern}
+                  onChange={(e) => {
+                    const next = { ...r, proxy_rules: r.proxy_rules.map((x) => (x.id === pr.id ? { ...x, pattern: e.target.value } : x)) }
+                    setR(next)
+                  }}
+                />
+                <input
+                  type="checkbox"
+                  checked={pr.enabled}
+                  onChange={(e) => {
+                    const next = { ...r, proxy_rules: r.proxy_rules.map((x) => (x.id === pr.id ? { ...x, enabled: e.target.checked } : x)) }
+                    setR(next)
+                  }}
+                />
+                <input
+                  type="checkbox"
+                  checked={pr.use_proxy}
+                  onChange={(e) => {
+                    const next = { ...r, proxy_rules: r.proxy_rules.map((x) => (x.id === pr.id ? { ...x, use_proxy: e.target.checked } : x)) }
+                    setR(next)
+                  }}
+                />
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    if (pr.id < 0) {
+                      setR({ ...r, proxy_rules: r.proxy_rules.filter((x) => x.id !== pr.id) })
+                    } else {
+                      await invoke('cmd_delete_proxy_rule', { id: pr.id })
+                      const rr = await invoke<RulesSnapshot>('cmd_list_rules')
+                      setR(rr)
+                    }
+                  }}
+                >
+                  Delete
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={async () => {
+                    await invoke('cmd_upsert_proxy_rule', {
+                      id: pr.id > 0 ? pr.id : null,
+                      pattern: pr.pattern,
+                      enabled: pr.enabled,
+                      use_proxy: pr.use_proxy,
+                      proxy_url_override: pr.proxy_url_override ?? null,
+                    })
                     const rr = await invoke<RulesSnapshot>('cmd_list_rules')
                     setR(rr)
-                  }
-                }}
-              >
-                Delete
-              </button>
-              <button
-                className="btn primary"
-                onClick={async () => {
-                  await invoke('cmd_upsert_proxy_rule', {
-                    id: pr.id > 0 ? pr.id : null,
-                    pattern: pr.pattern,
-                    enabled: pr.enabled,
-                    use_proxy: pr.use_proxy,
-                    proxy_url_override: pr.proxy_url_override ?? null,
-                  })
-                  const rr = await invoke<RulesSnapshot>('cmd_list_rules')
-                  setR(rr)
-                }}
-              >
-                Save
-              </button>
-            </div>
-          ))}
-        </div>
-        <button
-          className="btn"
-          onClick={() =>
-            setR({
-              ...r,
-              proxy_rules: [{ id: -Date.now(), pattern: 'example.com', enabled: true, use_proxy: true, proxy_url_override: null }, ...r.proxy_rules],
-            })
-          }
-        >
-          Add proxy rule
-        </button>
-
-        <div className="sectionTitle">Header rules</div>
-        <div className="table">
-          <div className="thead" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
-            <div>Pattern</div>
-            <div>Enabled</div>
-            <div>headers_json</div>
-            <div />
-            <div />
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            ))}
           </div>
-          {r.header_rules.map((hr) => (
-            <div key={hr.id} className="trow" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
-              <input
-                value={hr.pattern}
-                onChange={(e) => setR({ ...r, header_rules: r.header_rules.map((x) => (x.id === hr.id ? { ...x, pattern: e.target.value } : x)) })}
-              />
-              <input
-                type="checkbox"
-                checked={hr.enabled}
-                onChange={(e) => setR({ ...r, header_rules: r.header_rules.map((x) => (x.id === hr.id ? { ...x, enabled: e.target.checked } : x)) })}
-              />
-              <textarea
-                className="json"
-                value={JSON.stringify(hr.headers_json, null, 2)}
-                rows={4}
-                onChange={(e) => {
-                  try {
-                    const parsed = JSON.parse(e.target.value)
-                    setR({ ...r, header_rules: r.header_rules.map((x) => (x.id === hr.id ? { ...x, headers_json: parsed } : x)) })
-                  } catch {
-                    // keep previous valid JSON
-                  }
-                }}
-              />
-              <button
-                className="btn"
-                onClick={async () => {
-                  if (hr.id < 0) {
-                    setR({ ...r, header_rules: r.header_rules.filter((x) => x.id !== hr.id) })
-                  } else {
-                    await invoke('cmd_delete_header_rule', { id: hr.id })
+          <button
+            className="btn"
+            onClick={() =>
+              setR({
+                ...r,
+                proxy_rules: [{ id: -Date.now(), pattern: 'example.com', enabled: true, use_proxy: true, proxy_url_override: null }, ...r.proxy_rules],
+              })
+            }
+          >
+            Add proxy rule
+          </button>
+
+          <div className="sectionTitle">Header rules</div>
+          <div className="table">
+            <div className="thead" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
+              <div>Pattern</div>
+              <div>Enabled</div>
+              <div>headers_json</div>
+              <div />
+              <div />
+            </div>
+            {r.header_rules.map((hr) => (
+              <div key={hr.id} className="trow" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
+                <input
+                  value={hr.pattern}
+                  onChange={(e) => setR({ ...r, header_rules: r.header_rules.map((x) => (x.id === hr.id ? { ...x, pattern: e.target.value } : x)) })}
+                />
+                <input
+                  type="checkbox"
+                  checked={hr.enabled}
+                  onChange={(e) => setR({ ...r, header_rules: r.header_rules.map((x) => (x.id === hr.id ? { ...x, enabled: e.target.checked } : x)) })}
+                />
+                <textarea
+                  className="json"
+                  value={JSON.stringify(hr.headers_json, null, 2)}
+                  rows={4}
+                  onChange={(e) => {
+                    try {
+                      const parsed = JSON.parse(e.target.value)
+                      setR({ ...r, header_rules: r.header_rules.map((x) => (x.id === hr.id ? { ...x, headers_json: parsed } : x)) })
+                    } catch {
+                      // keep previous valid JSON
+                    }
+                  }}
+                />
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    if (hr.id < 0) {
+                      setR({ ...r, header_rules: r.header_rules.filter((x) => x.id !== hr.id) })
+                    } else {
+                      await invoke('cmd_delete_header_rule', { id: hr.id })
+                      const rr = await invoke<RulesSnapshot>('cmd_list_rules')
+                      setR(rr)
+                    }
+                  }}
+                >
+                  Delete
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={async () => {
+                    await invoke('cmd_upsert_header_rule', {
+                      id: hr.id > 0 ? hr.id : null,
+                      pattern: hr.pattern,
+                      enabled: hr.enabled,
+                      headers_json: hr.headers_json,
+                    })
                     const rr = await invoke<RulesSnapshot>('cmd_list_rules')
                     setR(rr)
-                  }
-                }}
-              >
-                Delete
-              </button>
-              <button
-                className="btn primary"
-                onClick={async () => {
-                  await invoke('cmd_upsert_header_rule', {
-                    id: hr.id > 0 ? hr.id : null,
-                    pattern: hr.pattern,
-                    enabled: hr.enabled,
-                    headers_json: hr.headers_json,
-                  })
-                  const rr = await invoke<RulesSnapshot>('cmd_list_rules')
-                  setR(rr)
-                }}
-              >
-                Save
-              </button>
-            </div>
-          ))}
-        </div>
-        <button
-          className="btn"
-          onClick={() =>
-            setR({
-              ...r,
-              header_rules: [
-                { id: -Date.now(), pattern: 'example.com', enabled: true, headers_json: { headers: { 'User-Agent': { value: 'Z-DMR', mode: 'override' } } } },
-                ...r.header_rules,
-              ],
-            })
-          }
-        >
-          Add header rule
-        </button>
-
-        <div className="sectionTitle">Mirror rules</div>
-        <div className="table">
-          <div className="thead" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
-            <div>Pattern</div>
-            <div>Enabled</div>
-            <div>candidates_json</div>
-            <div />
-            <div />
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            ))}
           </div>
-          {r.mirror_rules.map((mr) => (
-            <div key={mr.id} className="trow" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
-              <input
-                value={mr.pattern}
-                onChange={(e) => setR({ ...r, mirror_rules: r.mirror_rules.map((x) => (x.id === mr.id ? { ...x, pattern: e.target.value } : x)) })}
-              />
-              <input
-                type="checkbox"
-                checked={mr.enabled}
-                onChange={(e) => setR({ ...r, mirror_rules: r.mirror_rules.map((x) => (x.id === mr.id ? { ...x, enabled: e.target.checked } : x)) })}
-              />
-              <textarea
-                className="json"
-                value={JSON.stringify(mr.candidates_json, null, 2)}
-                rows={4}
-                onChange={(e) => {
-                  try {
-                    const parsed = JSON.parse(e.target.value)
-                    setR({ ...r, mirror_rules: r.mirror_rules.map((x) => (x.id === mr.id ? { ...x, candidates_json: parsed } : x)) })
-                  } catch {
-                    // keep previous valid JSON
-                  }
-                }}
-              />
-              <button
-                className="btn"
-                onClick={async () => {
-                  if (mr.id < 0) {
-                    setR({ ...r, mirror_rules: r.mirror_rules.filter((x) => x.id !== mr.id) })
-                  } else {
-                    await invoke('cmd_delete_mirror_rule', { id: mr.id })
+          <button
+            className="btn"
+            onClick={() =>
+              setR({
+                ...r,
+                header_rules: [
+                  { id: -Date.now(), pattern: 'example.com', enabled: true, headers_json: { headers: { 'User-Agent': { value: 'Z-DMR', mode: 'override' } } } },
+                  ...r.header_rules,
+                ],
+              })
+            }
+          >
+            Add header rule
+          </button>
+
+          <div className="sectionTitle">Mirror rules</div>
+          <div className="table">
+            <div className="thead" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
+              <div>Pattern</div>
+              <div>Enabled</div>
+              <div>candidates_json</div>
+              <div />
+              <div />
+            </div>
+            {r.mirror_rules.map((mr) => (
+              <div key={mr.id} className="trow" style={{ gridTemplateColumns: '1fr 80px 1fr 80px 80px' }}>
+                <input
+                  value={mr.pattern}
+                  onChange={(e) => setR({ ...r, mirror_rules: r.mirror_rules.map((x) => (x.id === mr.id ? { ...x, pattern: e.target.value } : x)) })}
+                />
+                <input
+                  type="checkbox"
+                  checked={mr.enabled}
+                  onChange={(e) => setR({ ...r, mirror_rules: r.mirror_rules.map((x) => (x.id === mr.id ? { ...x, enabled: e.target.checked } : x)) })}
+                />
+                <textarea
+                  className="json"
+                  value={JSON.stringify(mr.candidates_json, null, 2)}
+                  rows={4}
+                  onChange={(e) => {
+                    try {
+                      const parsed = JSON.parse(e.target.value)
+                      setR({ ...r, mirror_rules: r.mirror_rules.map((x) => (x.id === mr.id ? { ...x, candidates_json: parsed } : x)) })
+                    } catch {
+                      // keep previous valid JSON
+                    }
+                  }}
+                />
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    if (mr.id < 0) {
+                      setR({ ...r, mirror_rules: r.mirror_rules.filter((x) => x.id !== mr.id) })
+                    } else {
+                      await invoke('cmd_delete_mirror_rule', { id: mr.id })
+                      const rr = await invoke<RulesSnapshot>('cmd_list_rules')
+                      setR(rr)
+                    }
+                  }}
+                >
+                  Delete
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={async () => {
+                    await invoke('cmd_upsert_mirror_rule', {
+                      id: mr.id > 0 ? mr.id : null,
+                      pattern: mr.pattern,
+                      enabled: mr.enabled,
+                      candidates_json: mr.candidates_json,
+                    })
                     const rr = await invoke<RulesSnapshot>('cmd_list_rules')
                     setR(rr)
-                  }
-                }}
-              >
-                Delete
-              </button>
-              <button
-                className="btn primary"
-                onClick={async () => {
-                  await invoke('cmd_upsert_mirror_rule', {
-                    id: mr.id > 0 ? mr.id : null,
-                    pattern: mr.pattern,
-                    enabled: mr.enabled,
-                    candidates_json: mr.candidates_json,
-                  })
-                  const rr = await invoke<RulesSnapshot>('cmd_list_rules')
-                  setR(rr)
-                }}
-              >
-                Save
-              </button>
-            </div>
-          ))}
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            className="btn"
+            onClick={() =>
+              setR({
+                ...r,
+                mirror_rules: [{ id: -Date.now(), pattern: 'example.com', enabled: true, candidates_json: ['https://mirror.example.com'] }, ...r.mirror_rules],
+              })
+            }
+          >
+            Add mirror rule
+          </button>
         </div>
-        <button
-          className="btn"
-          onClick={() =>
-            setR({
-              ...r,
-              mirror_rules: [{ id: -Date.now(), pattern: 'example.com', enabled: true, candidates_json: ['https://mirror.example.com'] }, ...r.mirror_rules],
-            })
-          }
-        >
-          Add mirror rule
-        </button>
 
         <div className="modalActions">
           <button
@@ -1081,12 +1281,8 @@ function SettingsModal(props: {
             Check for updates
           </button>
           <div className="spacer" />
-          <button className="btn" onClick={props.onClose}>
-            Close
-          </button>
-          <button className="btn primary" onClick={() => props.onSave(s, r)}>
-            Save settings
-          </button>
+          <button className="btn" onClick={props.onClose}>Cancel</button>
+          <button className="btn primary" onClick={() => props.onSave(s, r)}>OK</button>
         </div>
       </div>
     </div>
@@ -1124,7 +1320,6 @@ function Snowfall() {
   )
 }
 
-// Mount the context menu once.
 // eslint-disable-next-line react-refresh/only-export-components
 export function AppWithContext() {
   return (

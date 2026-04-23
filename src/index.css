@@ -1,72 +1,188 @@
+/* -----------------------------------------------------------------------
+   Z-DMR — Corporate Edition
+   A deliberately boring mid-2000s enterprise pastiche.
+   ----------------------------------------------------------------------- */
+
 :root {
-  /* Typography */
-  --font-display: 'Fraunces', ui-serif, Georgia, serif;
-  --font-body: 'Spline Sans', ui-sans-serif, system-ui, -apple-system, Segoe UI, Arial, sans-serif;
-  --font-mono: 'Fragment Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  /* Type — period-correct corporate sans / CRT-era mono */
+  --font-body: Tahoma, 'Segoe UI', Verdana, Geneva, sans-serif;
+  --font-heading: Verdana, Tahoma, Geneva, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-mono: 'Courier New', Courier, 'Lucida Console', monospace;
 
   font-family: var(--font-body);
+  font-size: 11px;
   line-height: 1.35;
-  font-weight: 420;
-  letter-spacing: 0.01em;
 
-  /* Layout tokens */
-  --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 18px;
-  --shadow-lg: 0 26px 80px rgba(0, 0, 0, 0.55);
+  /* Geometry — 1px borders, near-zero radii. Corporate. */
+  --r-xs: 1px;
+  --r-sm: 2px;
+  --r-md: 3px;
 
-  /* Night Freight (default) */
-  color-scheme: dark;
-  --bg: oklch(0.14 0.02 255);
-  --panel: oklch(0.18 0.02 255);
-  --panel2: color-mix(in oklab, var(--panel), white 2%);
-  --border: color-mix(in oklab, white, transparent 88%);
-  --border2: color-mix(in oklab, white, transparent 92%);
-  --text: oklch(0.92 0.02 255);
-  --muted: color-mix(in oklab, var(--text), transparent 32%);
+  /* Default theme: "Office Bone" (Luna-era light) */
+  color-scheme: light;
 
-  --accent: oklch(0.86 0.23 136); /* acid freight green */
-  --accent2: color-mix(in oklab, var(--accent), transparent 82%);
-  --accent3: oklch(0.72 0.17 250); /* cobalt */
-  --danger: oklch(0.64 0.24 20);
+  --bg:              #ECE9D8;  /* classic XP Luna desktop beige */
+  --bg-alt:          #D4D0C8;  /* Windows 2000 control face */
+  --panel:           #FFFFFF;
+  --panel-alt:       #F6F4EA;  /* zebra-stripe row */
+  --panel-soft:      #FBFAF4;
+  --panel-sunken:    #F4F1E6;
+
+  --border:          #7F9DB9;  /* Luna-era form border blue-gray */
+  --border-hard:     #3B5E8E;
+  --border-soft:     #B8B5A9;
+  --rule:            #C8C5B9;
+
+  --text:            #1C1C1C;
+  --text-soft:       #3B3B3B;
+  --muted:           #6B6B6B;
+  --muted-2:         #8A8A80;
+
+  --accent:          #316AC5;  /* XP Luna selection blue */
+  --accent-dark:     #0A3A83;
+  --accent-soft:     #C5D4F0;
+  --accent-pale:     #EAF0FB;
+
+  --luna-title-from: #0A246A;
+  --luna-title-to:   #A6CAF0;
+  --luna-bar-from:   #3D85E8;
+  --luna-bar-to:     #0A3E8B;
+
+  --warn:            #B77700;
+  --warn-pale:       #FFF1D6;
+  --danger:          #A8231A;
+  --danger-pale:     #FADFDD;
+  --ok:              #2E7D32;
+  --ok-pale:         #DCE9D3;
+
+  --field-bg:        #FFFFFF;
+  --field-border:    #7F9DB9;
+  --field-inset-hi:  #FFFFFF;
+  --field-inset-lo:  #808080;
+
+  /* Bevel chrome for toolbars / buttons — bona fide XP */
+  --bevel-hi:        #FFFFFF;
+  --bevel-lo:        #808080;
+  --bevel-mid:       #D4D0C8;
+  --bevel-face-from: #FDFDFC;
+  --bevel-face-to:   #E6E2D0;
+  --bevel-press-from:#D4D0C8;
+  --bevel-press-to:  #E6E2D0;
+
+  /* Dialog drop shadow — genuine mid-2000s was flat, but one subtle shadow keeps modality readable */
+  --dialog-shadow:   2px 2px 0 rgba(0, 0, 0, 0.22), 6px 6px 18px rgba(0, 0, 0, 0.28);
 
   background: var(--bg);
   color: var(--text);
-  text-rendering: geometricPrecision;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
+/* Night — Visual Studio 2003 / Bloomberg-adjacent. */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg:              #1C2733;
+  --bg-alt:          #141C26;
+  --panel:           #20303F;
+  --panel-alt:       #25364A;
+  --panel-soft:      #1A2633;
+  --panel-sunken:    #152130;
+
+  --border:          #486581;
+  --border-hard:     #7DA6D6;
+  --border-soft:     #2E445C;
+  --rule:            #2C3E53;
+
+  --text:            #DDE6F0;
+  --text-soft:       #C4CFDC;
+  --muted:           #8FA2B6;
+  --muted-2:         #5E7084;
+
+  --accent:          #5B8EDC;
+  --accent-dark:     #1F4D99;
+  --accent-soft:     #27456F;
+  --accent-pale:     #1A2E48;
+
+  --luna-title-from: #0A1F40;
+  --luna-title-to:   #335A9C;
+  --luna-bar-from:   #5B8EDC;
+  --luna-bar-to:     #1F4D99;
+
+  --warn:            #E0A233;
+  --warn-pale:       #3A2F18;
+  --danger:          #D66A63;
+  --danger-pale:     #3A1E1C;
+  --ok:              #7FB883;
+  --ok-pale:         #1E331F;
+
+  --field-bg:        #0F1925;
+  --field-border:    #3E5874;
+  --field-inset-hi:  #2F4660;
+  --field-inset-lo:  #0A1220;
+
+  --bevel-hi:        #3E546E;
+  --bevel-lo:        #0A1220;
+  --bevel-mid:       #25364A;
+  --bevel-face-from: #2A3D54;
+  --bevel-face-to:   #1C2B3C;
+  --bevel-press-from:#152130;
+  --bevel-press-to:  #1C2B3C;
+
+  --dialog-shadow:   2px 2px 0 rgba(0, 0, 0, 0.5), 6px 6px 22px rgba(0, 0, 0, 0.6);
+}
+
+/* Amber CRT — "Mirage" keeps its name but becomes a DEC VT220-adjacent monochrome. */
 [data-theme='mirage'] {
   color-scheme: dark;
-  /* amber desert radar */
-  --bg: oklch(0.19 0.03 265);
-  --panel: oklch(0.23 0.03 265);
-  --panel2: color-mix(in oklab, var(--panel), white 3%);
-  --border: color-mix(in oklab, white, transparent 86%);
-  --border2: color-mix(in oklab, white, transparent 91%);
-  --text: oklch(0.90 0.03 95);
-  --muted: color-mix(in oklab, var(--text), transparent 40%);
-  --accent: oklch(0.86 0.17 80);
-  --accent2: color-mix(in oklab, var(--accent), transparent 82%);
-  --accent3: oklch(0.76 0.12 210);
-  --danger: oklch(0.64 0.24 20);
-}
 
-[data-theme='light'] {
-  color-scheme: light;
-  /* paper manifest */
-  --bg: oklch(0.97 0.01 95);
-  --panel: oklch(0.995 0.004 95);
-  --panel2: color-mix(in oklab, var(--panel), black 2%);
-  --border: color-mix(in oklab, black, transparent 86%);
-  --border2: color-mix(in oklab, black, transparent 92%);
-  --text: oklch(0.22 0.02 255);
-  --muted: color-mix(in oklab, var(--text), transparent 38%);
-  --accent: oklch(0.72 0.21 136);
-  --accent2: color-mix(in oklab, var(--accent), transparent 82%);
-  --accent3: oklch(0.60 0.16 250);
-  --danger: oklch(0.56 0.22 25);
+  --bg:              #18130C;
+  --bg-alt:          #100C06;
+  --panel:           #201810;
+  --panel-alt:       #261D12;
+  --panel-soft:      #1A130A;
+  --panel-sunken:    #120D06;
+
+  --border:          #8A6A2C;
+  --border-hard:     #C99437;
+  --border-soft:     #3B2D17;
+  --rule:            #2E2312;
+
+  --text:            #F2C473;
+  --text-soft:       #D5A24A;
+  --muted:           #9A7A36;
+  --muted-2:         #6A5024;
+
+  --accent:          #F2A83B;
+  --accent-dark:     #8A5B18;
+  --accent-soft:     #3B2D17;
+  --accent-pale:     #2A1F10;
+
+  --luna-title-from: #3B2A10;
+  --luna-title-to:   #8A5B18;
+  --luna-bar-from:   #F2A83B;
+  --luna-bar-to:     #8A5B18;
+
+  --warn:            #F2C473;
+  --warn-pale:       #2A1F10;
+  --danger:          #E07C3E;
+  --danger-pale:     #2A1409;
+  --ok:              #D5A24A;
+  --ok-pale:         #1F1708;
+
+  --field-bg:        #100C06;
+  --field-border:    #5A4319;
+  --field-inset-hi:  #3B2D17;
+  --field-inset-lo:  #0A0703;
+
+  --bevel-hi:        #5A4319;
+  --bevel-lo:        #0A0703;
+  --bevel-mid:       #261D12;
+  --bevel-face-from: #2A1F10;
+  --bevel-face-to:   #1C1409;
+  --bevel-press-from:#120D06;
+  --bevel-press-to:  #1F1708;
+
+  --dialog-shadow:   2px 2px 0 rgba(0, 0, 0, 0.55), 6px 6px 22px rgba(0, 0, 0, 0.75);
 }
 
 html,
@@ -77,15 +193,10 @@ body,
 }
 
 body {
-  background:
-    radial-gradient(1200px 700px at 12% 5%, color-mix(in oklab, var(--accent3), transparent 86%), transparent 62%),
-    radial-gradient(900px 520px at 88% 14%, color-mix(in oklab, var(--accent), transparent 90%), transparent 60%),
-    repeating-linear-gradient(
-      135deg,
-      color-mix(in oklab, var(--text), transparent 96%) 0 1px,
-      transparent 1px 12px
-    ),
-    var(--bg);
+  /* Classic enterprise-app paint: flat beige, nothing clever */
+  background: var(--bg);
+  color: var(--text);
+  /* No antialias hints — corporate apps didn't have them */
 }
 
 * {
@@ -94,15 +205,61 @@ body {
 
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
+  color: inherit;
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--accent), transparent 65%);
+  background: var(--accent);
+  color: #FFFFFF;
 }
 
 :focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--accent), transparent 20%);
-  outline-offset: 2px;
+  outline: 1px dotted currentColor;
+  outline-offset: -2px;
+}
+
+/* Scrollbars — classic gray track / beveled thumb */
+@supports (scrollbar-color: auto) {
+  * {
+    scrollbar-color: var(--bg-alt) var(--panel-sunken);
+    scrollbar-width: thin;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--panel-sunken);
+  border-left: 1px solid var(--rule);
+}
+
+::-webkit-scrollbar-thumb {
+  background:
+    linear-gradient(180deg, var(--bevel-face-from), var(--bevel-face-to));
+  border: 1px solid var(--border);
+  box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background:
+    linear-gradient(180deg, var(--accent-pale), var(--bevel-face-to));
+}
+
+::-webkit-scrollbar-button {
+  background:
+    linear-gradient(180deg, var(--bevel-face-from), var(--bevel-face-to));
+  border: 1px solid var(--border);
+  height: 16px;
+  width: 16px;
+  box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--panel-sunken);
 }
