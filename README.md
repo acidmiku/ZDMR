@@ -1,4 +1,5 @@
 # Z-DMR — minimal cross-platform download manager (Rust + Tauri + React)
+Minimal dark-themed desktop download manager with segmented downloads, resume, proxy/header/mirror rules, skins, and a local HTTP API.
 <img width="128" height="128" alt="zdmr logo-icon" src="https://github.com/user-attachments/assets/f867ce6f-b96a-4fef-85f2-829b0f25e300" />
 
 

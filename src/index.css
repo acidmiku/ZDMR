@@ -1,52 +1,188 @@
+/* -----------------------------------------------------------------------
+   Z-DMR — Corporate Edition
+   A deliberately boring mid-2000s enterprise pastiche.
+   ----------------------------------------------------------------------- */
+
 :root {
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, 'Apple Color Emoji',
-    'Segoe UI Emoji';
-  line-height: 1.4;
-  font-weight: 400;
-  color-scheme: dark;
-  --bg: #0a0e14;
-  --panel: #0f141c;
-  --panel2: rgba(255, 255, 255, 0.02);
-  --border: rgba(255, 255, 255, 0.08);
-  --border2: rgba(255, 255, 255, 0.06);
-  --text: #e6edf3;
-  --muted: rgba(230, 237, 243, 0.75);
-  --accent: #78aaff;
-  --accent2: rgba(120, 170, 255, 0.18);
-  --error: #ff5a5a;
+  /* Type — period-correct corporate sans / CRT-era mono */
+  --font-body: Tahoma, 'Segoe UI', Verdana, Geneva, sans-serif;
+  --font-heading: Verdana, Tahoma, Geneva, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-mono: 'Courier New', Courier, 'Lucida Console', monospace;
+
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1.35;
+
+  /* Geometry — 1px borders, near-zero radii. Corporate. */
+  --r-xs: 1px;
+  --r-sm: 2px;
+  --r-md: 3px;
+
+  /* Default theme: "Office Bone" (Luna-era light) */
+  color-scheme: light;
+
+  --bg:              #ECE9D8;  /* classic XP Luna desktop beige */
+  --bg-alt:          #D4D0C8;  /* Windows 2000 control face */
+  --panel:           #FFFFFF;
+  --panel-alt:       #F6F4EA;  /* zebra-stripe row */
+  --panel-soft:      #FBFAF4;
+  --panel-sunken:    #F4F1E6;
+
+  --border:          #7F9DB9;  /* Luna-era form border blue-gray */
+  --border-hard:     #3B5E8E;
+  --border-soft:     #B8B5A9;
+  --rule:            #C8C5B9;
+
+  --text:            #1C1C1C;
+  --text-soft:       #3B3B3B;
+  --muted:           #6B6B6B;
+  --muted-2:         #8A8A80;
+
+  --accent:          #316AC5;  /* XP Luna selection blue */
+  --accent-dark:     #0A3A83;
+  --accent-soft:     #C5D4F0;
+  --accent-pale:     #EAF0FB;
+
+  --luna-title-from: #0A246A;
+  --luna-title-to:   #A6CAF0;
+  --luna-bar-from:   #3D85E8;
+  --luna-bar-to:     #0A3E8B;
+
+  --warn:            #B77700;
+  --warn-pale:       #FFF1D6;
+  --danger:          #A8231A;
+  --danger-pale:     #FADFDD;
+  --ok:              #2E7D32;
+  --ok-pale:         #DCE9D3;
+
+  --field-bg:        #FFFFFF;
+  --field-border:    #7F9DB9;
+  --field-inset-hi:  #FFFFFF;
+  --field-inset-lo:  #808080;
+
+  /* Bevel chrome for toolbars / buttons — bona fide XP */
+  --bevel-hi:        #FFFFFF;
+  --bevel-lo:        #808080;
+  --bevel-mid:       #D4D0C8;
+  --bevel-face-from: #FDFDFC;
+  --bevel-face-to:   #E6E2D0;
+  --bevel-press-from:#D4D0C8;
+  --bevel-press-to:  #E6E2D0;
+
+  /* Dialog drop shadow — genuine mid-2000s was flat, but one subtle shadow keeps modality readable */
+  --dialog-shadow:   2px 2px 0 rgba(0, 0, 0, 0.22), 6px 6px 18px rgba(0, 0, 0, 0.28);
+
   background: var(--bg);
   color: var(--text);
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
+/* Night — Visual Studio 2003 / Bloomberg-adjacent. */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg:              #1C2733;
+  --bg-alt:          #141C26;
+  --panel:           #20303F;
+  --panel-alt:       #25364A;
+  --panel-soft:      #1A2633;
+  --panel-sunken:    #152130;
+
+  --border:          #486581;
+  --border-hard:     #7DA6D6;
+  --border-soft:     #2E445C;
+  --rule:            #2C3E53;
+
+  --text:            #DDE6F0;
+  --text-soft:       #C4CFDC;
+  --muted:           #8FA2B6;
+  --muted-2:         #5E7084;
+
+  --accent:          #5B8EDC;
+  --accent-dark:     #1F4D99;
+  --accent-soft:     #27456F;
+  --accent-pale:     #1A2E48;
+
+  --luna-title-from: #0A1F40;
+  --luna-title-to:   #335A9C;
+  --luna-bar-from:   #5B8EDC;
+  --luna-bar-to:     #1F4D99;
+
+  --warn:            #E0A233;
+  --warn-pale:       #3A2F18;
+  --danger:          #D66A63;
+  --danger-pale:     #3A1E1C;
+  --ok:              #7FB883;
+  --ok-pale:         #1E331F;
+
+  --field-bg:        #0F1925;
+  --field-border:    #3E5874;
+  --field-inset-hi:  #2F4660;
+  --field-inset-lo:  #0A1220;
+
+  --bevel-hi:        #3E546E;
+  --bevel-lo:        #0A1220;
+  --bevel-mid:       #25364A;
+  --bevel-face-from: #2A3D54;
+  --bevel-face-to:   #1C2B3C;
+  --bevel-press-from:#152130;
+  --bevel-press-to:  #1C2B3C;
+
+  --dialog-shadow:   2px 2px 0 rgba(0, 0, 0, 0.5), 6px 6px 22px rgba(0, 0, 0, 0.6);
+}
+
+/* Amber CRT — "Mirage" keeps its name but becomes a DEC VT220-adjacent monochrome. */
 [data-theme='mirage'] {
   color-scheme: dark;
-  --bg: #1f2430;
-  --panel: #232a3a;
-  --panel2: rgba(255, 255, 255, 0.03);
-  --border: rgba(255, 255, 255, 0.10);
-  --border2: rgba(255, 255, 255, 0.07);
-  --text: #cbccc6;
-  --muted: rgba(203, 204, 198, 0.72);
-  --accent: #ffcc66;
-  --accent2: rgba(255, 204, 102, 0.18);
-  --error: #ff6666;
-}
 
-[data-theme='light'] {
-  color-scheme: light;
-  --bg: #fafafa;
-  --panel: #ffffff;
-  --panel2: rgba(0, 0, 0, 0.02);
-  --border: rgba(0, 0, 0, 0.10);
-  --border2: rgba(0, 0, 0, 0.07);
-  --text: #2a2f35;
-  --muted: rgba(42, 47, 53, 0.70);
-  --accent: #ff8f40;
-  --accent2: rgba(255, 143, 64, 0.18);
-  --error: #d83b3b;
+  --bg:              #18130C;
+  --bg-alt:          #100C06;
+  --panel:           #201810;
+  --panel-alt:       #261D12;
+  --panel-soft:      #1A130A;
+  --panel-sunken:    #120D06;
+
+  --border:          #8A6A2C;
+  --border-hard:     #C99437;
+  --border-soft:     #3B2D17;
+  --rule:            #2E2312;
+
+  --text:            #F2C473;
+  --text-soft:       #D5A24A;
+  --muted:           #9A7A36;
+  --muted-2:         #6A5024;
+
+  --accent:          #F2A83B;
+  --accent-dark:     #8A5B18;
+  --accent-soft:     #3B2D17;
+  --accent-pale:     #2A1F10;
+
+  --luna-title-from: #3B2A10;
+  --luna-title-to:   #8A5B18;
+  --luna-bar-from:   #F2A83B;
+  --luna-bar-to:     #8A5B18;
+
+  --warn:            #F2C473;
+  --warn-pale:       #2A1F10;
+  --danger:          #E07C3E;
+  --danger-pale:     #2A1409;
+  --ok:              #D5A24A;
+  --ok-pale:         #1F1708;
+
+  --field-bg:        #100C06;
+  --field-border:    #5A4319;
+  --field-inset-hi:  #3B2D17;
+  --field-inset-lo:  #0A0703;
+
+  --bevel-hi:        #5A4319;
+  --bevel-lo:        #0A0703;
+  --bevel-mid:       #261D12;
+  --bevel-face-from: #2A1F10;
+  --bevel-face-to:   #1C1409;
+  --bevel-press-from:#120D06;
+  --bevel-press-to:  #1F1708;
+
+  --dialog-shadow:   2px 2px 0 rgba(0, 0, 0, 0.55), 6px 6px 22px rgba(0, 0, 0, 0.75);
 }
 
 html,
@@ -56,12 +192,74 @@ body,
   margin: 0;
 }
 
+body {
+  /* Classic enterprise-app paint: flat beige, nothing clever */
+  background: var(--bg);
+  color: var(--text);
+  /* No antialias hints — corporate apps didn't have them */
+}
+
 * {
   box-sizing: border-box;
 }
 
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+:focus-visible {
+  outline: 1px dotted currentColor;
+  outline-offset: -2px;
+}
+
+/* Scrollbars — classic gray track / beveled thumb */
+@supports (scrollbar-color: auto) {
+  * {
+    scrollbar-color: var(--bg-alt) var(--panel-sunken);
+    scrollbar-width: thin;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--panel-sunken);
+  border-left: 1px solid var(--rule);
+}
+
+::-webkit-scrollbar-thumb {
+  background:
+    linear-gradient(180deg, var(--bevel-face-from), var(--bevel-face-to));
+  border: 1px solid var(--border);
+  box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background:
+    linear-gradient(180deg, var(--accent-pale), var(--bevel-face-to));
+}
+
+::-webkit-scrollbar-button {
+  background:
+    linear-gradient(180deg, var(--bevel-face-from), var(--bevel-face-to));
+  border: 1px solid var(--border);
+  height: 16px;
+  width: 16px;
+  box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--panel-sunken);
 }
